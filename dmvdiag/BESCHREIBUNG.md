@@ -1,4 +1,4 @@
-# DMVDIAG, DMVFRAGE, DMVINFO – Beschreibung
+# DMVDIAG, DMVINFO – Beschreibung
 
 
 Disketten, die ohne DOS direkt nach dem Z80-ROM starten. Kein eigener
@@ -12,8 +12,7 @@ auf der kein Betriebssystem hochkommt.
 | `ports.inc` | Seite „Schnittstellen“: Bausteinproben für die seriellen und parallelen Karten |
 | `results.inc` | jede Seite und jeder Sondertest automatisch als Textdatei mit festem Namen auf die Startdiskette |
 | `TESTANLEITUNG.md` | drei Starts an zwei Maschinen: Bestückung, Tasten je Seite, was zurückkommt |
-| `dmvfrage.nasm`, `frage.inc`, `VERSION.dmvfrage` | DMVFRAGE: kleine Testdiskette aus demselben Kern (mit FRAGE gebaut), feste Belegung, eine Taste, eine Seite – Brücken S1/S2, 13h-Bit von Platz 2, Leitungen von K211/K803, Interruptquelle der K211. Bauen: `python3 diag/mkimg.py dmvfrage` |
-| `dmvinfo.nasm`, `info.inc`, `VERSION.dmvinfo` | DMVINFO: übersichtliche Hardwareinfo aus demselben Kern (mit INFO gebaut). Seite 1 Übersicht (Firmware, Prozessoren, CPU-Karte, Koprozessor K234/K238 nur mit K235, Speicher, gemeinsames RAM K233 (ab 1.03, nur wenn IFSEL 1B frei ist oder einen 2651/2661 trägt), Tastatur, Laufwerk, Platte, Uhr, Steckkarten mit Modulnummer zuerst, in Farbe rot), Seite 2 Steckplätze und Interrupts; `R` Rohwertseiten, `D` schreibt `DMVINFO.TXT`, `W` misst neu, `X` startet neu. Bauen: `python3 mkimg.py dmvinfo` |
+| `dmvinfo.nasm`, `info.inc`, `VERSION.dmvinfo` | DMVINFO: übersichtliche Hardwareinfo aus demselben Kern (mit INFO gebaut). Seite 1 Übersicht (Firmware, Prozessoren, CPU-Karte, Koprozessor K234/K238 nur mit K235, Speicher, gemeinsames RAM K233 (ab 1.03, nur wenn IFSEL 1B frei ist oder einen 2651/2661 trägt), Tastatur, Laufwerk, Platte, Uhr, Steckkarten (ab 1.04 auch K804 über ADR0 wie NCRs V1K804) mit Modulnummer zuerst, in Farbe rot), Seite 2 Steckplätze und Interrupts; `R` Rohwertseiten, `D` schreibt `DMVINFO.TXT`, `W` misst neu, `X` startet neu. Bauen: `python3 mkimg.py dmvinfo` |
 | `irqtest.inc` | Seite „Interrupts“: Leitungen der Steckplätze (Taste I) |
 | `motor.inc` | Taste M: Motoranlauf und Schrittzeit an A: |
 | `mkimg.py` | baut das 360-KB-Image |
@@ -197,7 +196,7 @@ also 6,00 / 4,00 ms je Schritt; READY 258 ms nach Motor ein.
 
 ## Geplant
 
-- Aktive Proben auf Tastendruck: K806 wie MOUSETST, K804 (µPD7210),
-  K803 über x4–x7.
+- Aktive Proben auf Tastendruck in DMVDIAG: K806 wie MOUSETST, K804
+  (µPD7210; in DMVINFO seit 1.04 automatisch), K803 über x4–x7.
 - Die Klärungsproben von HWCONFIRM auf demselben Kern.
 - Die Erkennung als gemeinsames Include für die Startbildschirme.

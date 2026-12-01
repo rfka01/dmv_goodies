@@ -58,9 +58,6 @@ start:
         call    puts
 
         call    measure_all
-%ifdef FRAGE
-        jmp     fr_main                 ; DMVFRAGE: ein Lauf, eine Seite (frage.inc)
-%endif
 %ifdef INFO
         jmp     inf_main                ; DMVINFO: Uebersicht (info.inc)
 %endif
@@ -521,7 +518,6 @@ header:
         mov     si,s_headp
         call    puts
 %endif
-%ifndef FRAGE
         mov     al,[page]
         inc     al
         cbw
@@ -532,7 +528,6 @@ header:
         call    dec16
         call    space
         call    space
-%endif
 %ifdef INFO
 hd_np:
 %endif
@@ -1164,18 +1159,47 @@ jf_e:
         cmp     byte [r_pic2],0x55
         jne     jk_p
         mov     byte [j_pic],1
-jk_p:   mov     si,crc_33473
+        ; Firmware der Karte nach CRC, sonst nach "K235 FW " im ROM.
+        ; K235+ (VzEkC, 1 MB Adressraum) laesst sich nur ueber ihre
+        ; Firmware (33473f, Logo 2.5/1M) oder ueber mehr als 7 Baenke in
+        ; 0:FE06 von der K235 unterscheiden: ein Lesen ueber 512 KB, das
+        ; die K235 aus ihrem EPROM beantwortet, haengt auf der K235+ mit
+        ; gestecktem 8203 fuer immer.
+jk_p:   mov     byte [j_plus],0
+        mov     bx,fwtab
+jk_f:   mov     si,[bx]
+        or      si,si
+        jz      jk_s
         call    crc88_is
-        mov     word [j_card],s_card_unk
-        jne     jk_n
+        je      jk_ft
+        add     bx,6
+        jmp     short jk_f
+jk_ft:  mov     ax,[bx+2]
+        mov     [j_fw],ax
+        mov     al,[bx+4]
+        mov     [j_plus],al
+        jmp     short jk_c
+jk_s:   mov     word [j_fw],s_fw_unk
+        call    fw_find
+        jc      jk_c
+        mov     word [j_fw],s_fw_logo
+jk_c:   mov     word [j_card],s_card_unk
         cmp     byte [j_pic],1
-        jne     jk_e
-        mov     word [j_card],s_k235
+        jne     jk_n
+        mov     word [j_card],s_k235    ; K235-Familie (8259)
+        mov     si,s_k235_both
+        cmp     byte [j_plus],1
+        je      jk_pl
+        cmp     byte [MB_MEM16],8
+        jb      jk_cp
+jk_pl:  mov     si,s_k235_plus
+jk_cp:  mov     di,s_k235
+jk_cl:  lodsb
+        stosb
+        or      al,al
+        jnz     jk_cl
         jmp     short jk_e
-jk_n:   mov     si,crc_32167
-        call    crc88_is
-        jne     jk_e
-        cmp     byte [j_pic],0
+jk_n:   cmp     word [j_fw],s_fw_32167
         jne     jk_e
         mov     word [j_card],s_k230
 jk_e:
@@ -1292,6 +1316,42 @@ jb_n:   add     si,4
         jne     ja_e
 ja_c:   mov     word [attr_tab],attr_color
 ja_e:   ret
+
+fw_find:                                ; "K235 FW " im Karten-ROM -> fw_ver, CF = nicht gefunden
+        push    ds
+        mov     ax,0xFF00
+        mov     ds,ax
+        xor     si,si
+fv_l:   cmp     si,0x1000-24
+        jae     fv_no
+        cmp     word [si],'K2'
+        jne     fv_n
+        cmp     word [si+2],'35'
+        jne     fv_n
+        cmp     word [si+4],' F'
+        jne     fv_n
+        cmp     word [si+6],'W '
+        je      fv_y
+fv_n:   inc     si
+        jmp     short fv_l
+fv_y:   add     si,8
+        mov     di,fw_ver
+        mov     cx,12
+fv_c:   lodsb
+        cmp     al,' '
+        jbe     fv_d
+        cmp     al,0x7E
+        ja      fv_d
+        stosb
+        loop    fv_c
+fv_d:   xor     al,al
+        stosb
+        pop     ds
+        clc
+        ret
+fv_no:  pop     ds
+        stc
+        ret
 
 crc88_is:                               ; SI -> erwartete CRC; ZF = gleich
         mov     ax,[si]
@@ -2786,6 +2846,15 @@ romtab  dd      0x6624610E
         dd      0
 crc_33473 dd    0x104195DC
 crc_32167 dd    0xF4A58880
+crc_33473f dd   0xEADE560F              ; 33473 mit 15 Baenken (VzEkC, K235+)
+crc_fw512 dd    0x2AFFA4B7              ; Logo-Firmware 2.5/512 (K235, K235+)
+crc_fw1m  dd    0xBEBD156A              ; Logo-Firmware 2.5/1M (nur K235+)
+fwtab   dw      crc_33473, s_fw_33473, 0
+        dw      crc_33473f, s_fw_33473f, 1
+        dw      crc_fw512, s_fw_512, 0
+        dw      crc_fw1m, s_fw_1m, 1
+        dw      crc_32167, s_fw_32167, 0
+        dw      0
 
 s_r32664 db     'M.05.00 (32664)',0
 s_r32676 db     'M.06.00 (32676)',0
@@ -2810,10 +2879,6 @@ s_hello db      'DMVINFO ',VERSION,' - messe ...',0
 s_bye   db      'DMVINFO beendet - Neustart ...',0x88,0
 s_head  db      'DMVINFO ',VERSION,'  ',0
 s_headp db      'Seite ',0
-%elifdef FRAGE
-s_hello db      'DMVFRAGE ',VERSION,' - messe ...',0
-s_bye   db      'DMVFRAGE beendet - Neustart ...',0x88,0
-s_head  db      'DMVFRAGE ',VERSION,'  ',0
 %else
 s_hello db      'DMVDIAG ',VERSION,' - messe ...',0
 s_bye   db      'DMVDIAG beendet - Neustart ...',0x88,0
@@ -2844,7 +2909,17 @@ s_unk_cpu db    'CPU?',0
 s_8087  db      '8087',0
 s_nofpu db      'ohne 8087',0
 s_unk_fpu db    '8087?',0
-s_k235  db      'K235',0
+s_k235  db      'K235/K235+',0          ; wird beim Urteil ueberschrieben
+s_k235_both db  'K235/K235+',0
+s_k235_plus db  'K235+',0
+s_fw_33473 db   'ROM 33473',0
+s_fw_33473f db  'ROM 33473f (VzEkC)',0
+s_fw_512 db     'Logo-Firmware 2.5/512',0
+s_fw_1m  db     'Logo-Firmware 2.5/1M',0
+s_fw_32167 db   'ROM 32167',0
+s_fw_unk db     'Firmware unbekannt',0
+s_fw_logo db    'Logo-Firmware '
+fw_ver  times 13 db 0
 s_k230  db      'K230/K231',0
 s_card_unk db   'Karte?',0
 
@@ -3019,9 +3094,6 @@ align 2
 %include "results.inc"
 %include "motor.inc"
 %include "irqtest.inc"
-%ifdef FRAGE
-%include "frage.inc"
-%endif
 %ifdef INFO
 %include "info.inc"
 %endif
@@ -3057,6 +3129,8 @@ j_fpu   dw      0
 j_card  dw      0
 j_rom   dw      0
 j_pic   db      0
+j_plus  db      0                       ; 1 = Firmware gibt es nur auf der K235+
+j_fw    dw      0
 j_banks db      0
 j_gprobe db     0
 c_ran   db      0

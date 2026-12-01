@@ -1,6 +1,6 @@
 # NCR Decision Mate V – Hardware erkennen
 
-Anleitung für Betriebssysteme, Treiber und Programme (Stand 2. 11. 2026)
+Anleitung für Betriebssysteme, Treiber und Programme (Stand 29. 11. 2026, abends)
 
 Diese Anleitung sagt, wie Software die bekannte Hardware der DMV
 selbst feststellt, und woher jede Regel kommt. Sie fasst zusammen, was
@@ -76,6 +76,7 @@ die Probe, Feld `erkennung`); der Konfigurator in `tools/konfig/`.
 |---|---|---|
 | **16-Bit-Karte vorhanden** | Anschluss 13h Bit 1 = 0 (das Bit ist negiert) | [D] |
 | **K235** (mit 8259) | ROM der 8088-Karte bei FF00:0000, 4 KB, CRC-32 104195DC = ROM 33473. Dazu antwortet der 8259: ICW-Folge an 90h/91h, AAh und 55h ins Maskenregister schreiben und zurücklesen. | [H] |
+| **K235+** (mit 8259, Eigenbau VzEkC 2025, 1 MB Adressraum) | Von der K235 **nur über die Firmware** zu unterscheiden: CRC EADE560F = 33473f (VzEkC), BEBD156A = Logo-Firmware 2.5/1M – beide gibt es nur auf der K235+ –, oder 0:FE06 ≥ 8 (über 512 KB gibt es nur K235+ mit K0815). Logo 2.5/512 (CRC 2AFFA4B7) und 33473 laufen auf beiden: dann „K235/K235+“. **Nicht** ab 80000h lesen, um den EPROM-Spiegel der K235 zu suchen: auf der K235+ geht der Zyklus auf den Bus und hängt mit gestecktem 8203 für immer. Andere Firmware: die Zeichenkette „K235 FW “ im ROM nennt die Fassung. | [M] |
 | **K230 / K231** (ohne 8259) | ROM 32167. Die Karten sind elektrisch gleich, K230 steckt intern und K231 extern; Software kann sie nicht unterscheiden. | [D, M]; K230 auf Foto: ROM 32167, Quarz 15 MHz |
 
 Wichtig: Die K230/K231 wertet BA3 nicht aus und nimmt D8h–DFh als D0h,
@@ -147,7 +148,7 @@ Der 68008 holt SSP und PC aus 0:0000–0007, schreibt ein Kennbyte nach
 
 | Was | Wie | Beleg |
 |---|---|---|
-| **Erweiterungsbänke** | Für jede Bank n = 1–7 ein eigenes Muster nach n:FFF0 schreiben (A50nh und das Komplement), erst alle schreiben, dann alle lesen. So fällt auch eine gespiegelte Bank auf. Nur zusammenhängende Bänke ab 1 zählen: 1 Bank = K200 (64 KB), 3 = K202 (192 KB), 7 = K208 (448 KB). Gegenprobe ist FE06 im Postfach. | [H] |
+| **Erweiterungsbänke** | Für jede Bank n = 1–7 ein eigenes Muster nach n:FFF0 schreiben (A50nh und das Komplement), erst alle schreiben, dann alle lesen. So fällt auch eine gespiegelte Bank auf. Nur zusammenhängende Bänke ab 1 zählen: 1 Bank = K200 (64 KB), 3 = K202 (192 KB), 7 = K208 (448 KB). Gegenprobe ist FE06 im Postfach. **Über 512 KB nie abtasten:** der 8203 der Hauptplatine antwortet dort nicht, der Prozessor wartet für immer. Mehr als 7 Bänke meldet nur die Firmware in FE06 (K0815 an der K235+, 8203 ausgebaut; 15 = 1020 KB, die obersten 4 KB sind das EPROM-Fenster). Bei 7 Bänken an einer K235-Familienkarte: K208 oder K0815 mit GAL „-512“, nicht zu unterscheiden. | [H], über 512 KB [M] |
 | **Mono oder Farbe** | GDC-Ebenenprobe: Die Farbkarte hat drei Ebenen zu 16 K Worten, die Monokarte eine. A5C3h nach Wort 3FF0h und 3C5Ah nach 7FF0h schreiben (außerhalb der 2000 Textworte), in der Reihenfolge 7FF0h, 3FF0h zurücklesen und beide Wörter wiederherstellen. Bleiben beide stehen: drei Ebenen, Farbe. Überschreibt das zweite das erste: eine Ebene, Mono. „Farbe“ oder „Mono“ nur melden, wenn die ROM-Kennung (M/C) übereinstimmt. | [H] |
 
 ---
@@ -181,7 +182,7 @@ Die Lage der Karten:
 Wie viel eine Karte belegt:
 - **Ganze Gruppe**, weil sie BA3 nicht auswertet: K210, K211, K212,
   K213. Sie antworten in A und B gleich.
-- **Eine Hälfte:** K801, K215, K806, K803.
+- **Eine Hälfte:** K801, K215, K806, K803, K804.
 - **Ein Viertel:** K216.
 
 **Reihenfolge der Proben:** Jede Hälfte der Reihe nach prüfen (0A …
@@ -195,6 +196,7 @@ alle weiteren Proben.
 | **K801** | 2661 | Wie oben, aber nur eine Hälfte antwortet (die Karte vergleicht BA3). | [H] |
 | **K215** gepuffert | 8741 und 2651 | Vorprüfung: Status x1 = 00h. Dann Befehl 0Bh (Echo) an x1, ein Byte an x0, die Antwort an x0 abholen, dabei auf Status Bit 0 warten. 55h und AAh kommen zurück: K215. Befehle: 00h Befehlsregister und 01h Modusregister des 2651, 03h dessen Status, 08h Zeichen lesen, 09h Zeichen schreiben, 10h Selbsttest. Vorgabe 1A; neben einer K211 auf 3A (B0h). | [H] |
 | **K806** Maus | 8741 | Statusbit 3 (F1) zeigt Adressbit 0 des letzten Schreibens. Danach liefert Befehl 00h genau fünf Datenbytes. Vorgabe 2A, erste zwei Anschlüsse. | [H] |
+| **K804** IEEE-488 | µPD7210 | Wie NCRs Diagnose V1K804: 37h nach x6 schreiben (Adressregister ADR, Bit 7 = 0 wählt ADR0), x6 liest 37h zurück. DMVINFO prüft zusätzlich 48h und schreibt danach den alten ADR0-Wert zurück. **Als letzte Probe, nur auf belegten Hälften, die keiner anderen Karte gehören**: ein Schreiben auf x6 träfe beim 2651/2661 das Moderegister, beim 8741 ein Datenbyte, auf 1B (7Eh) die K233. V1K804 selbst sucht auf 70h, 78h, 38h, B0h, B8h, C8h und verlangt, dass sonst keine Karte steckt. Vorgabe 2B, jede Hälfte schaltbar. | [M] (MAME-Fork, NCRs V1K804 läuft dort) |
 | **K216** | Z8530 SCC, je Viertel | WR12 schreiben, RR12 lesen (55h/AAh). | [D] (keine Hardware) |
 | **K233** gemeinsames RAM | – | Schaltet bei jedem Schreiben auf 7Eh/7Fh um, das Fenster liegt bei C000h; kein Statusregister, beim Lesen von 1B antwortet sie nicht (sieht aus wie „frei“). Probe: `0:C000` retten, kippen, 5Ah schreiben, kippen, A5h schreiben und lesen („aus“), kippen und lesen („ein“), 3Ch schreiben, kippen und lesen, `0:C000` zurück. Karte da, wenn „aus“ = A5h und „ein“ = 5Ah; der letzte Wert 3Ch heißt „Hauptplatine schreibt mit“. Während die Karte an ist: CLI, kein Firmwareaufruf, Stapel unter C000h. **Nur, wenn auf 7Fh nichts Fremdes hört:** 1B frei, oder ein 2651/2661 dort (K211-Gruppe auf IFSEL 1, K801 auf 1B) – dann vor jedem Kippen dessen Befehlsregister über 7Bh lesen und genau diesen Wert auf 7Fh schreiben [M, auf echter Hardware unbestätigt]. Eine 8741-Karte (K215, K806) oder Unbekanntes auf 1B: nicht prüfen. DMVINFO ab 1.03 hält sich daran. | [D, M] |
 
@@ -218,7 +220,7 @@ alle weiteren Proben.
 |---|---|---|---|
 | 0 | 08h | 8253, TIMINT | [D] |
 | 1 | 09h | Tastatur (8741) | [D] |
-| 2 | 0Ah | INT/ aller Steckplätze (gemeinsam): K803, K804, K806, umgebaute K211/K212 | [D] |
+| 2 | 0Ah | INT/ aller Steckplätze (gemeinsam): K803, K806, umgebaute K211/K212 (die K804 nicht: ihr INT ist am Bus der DMV abgeschaltet, FS 017-0005179) | [D] |
 | 6 | 0Eh | 8272; dasselbe Signal steht in 13h Bit 3 | [H] |
 
 ### 6.3 Die eigene Leitung der Steckplätze (Stift a2)
@@ -243,6 +245,9 @@ alle weiteren Proben.
   wenn sie stecken): K210, K211, K801, K803, K806. [H]
 - **Karte ohne Interruptausgang:** K215. Ihr Platz meldet dauernd wie
   ein leerer. [H]
+- **K804:** kein Interrupt an der DMV, PERC/ (a2) liegt auf der Karte an
+  Masse – die Platzleitung bleibt ruhig. [D: Funktionsbeschreibung und
+  Schaltbild]
 - **Regel für ein Betriebssystem:** Einen IR-Eingang erst freigeben,
   wenn hinter ihm eine Karte steckt, die die Leitung treibt und deren
   Treiber geladen ist. Leere Plätze, Platz 2a ohne Platte und Plätze mit
@@ -323,7 +328,7 @@ selbst initialisieren.
   einmaliger Treffer beim Schalten der K210.
 - Taktzahl von AAM auf dem echten 8088 (Abschnitt 2.4).
 - Neustart aus der Software (Abschnitt 7) auf echter Hardware.
-- Interruptquelle von K212/K213, Verhalten von K804, K216 und K600
+- Interruptquelle von K212/K213, Verhalten von K216 und K600; die K804-Probe auf echter Hardware
   (keine Hardware gemessen).
 - Die DMV V2 hat laut einem ASCOM-Treiber von 1987 einen 2651 auf
   600h/601h (lesen) und 604h/606h/607h (schreiben), also dieselbe

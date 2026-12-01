@@ -43,7 +43,7 @@ def main():
     name = sys.argv[1] if len(sys.argv) > 1 else 'dmvdiag'
     outdir = sys.argv[2] if len(sys.argv) > 2 else \
         os.path.join(HERE, 'build')
-    vfile = os.path.join(HERE, 'VERSION.' + name)   # eigene Version, z. B. VERSION.dmvfrage
+    vfile = os.path.join(HERE, 'VERSION.' + name)   # eigene Version, z. B. VERSION.dmvinfo
     if not os.path.exists(vfile):
         vfile = os.path.join(HERE, 'VERSION')
     ver = open(vfile).read().strip()

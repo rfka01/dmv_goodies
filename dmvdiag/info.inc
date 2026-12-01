@@ -74,6 +74,7 @@ inf_measure:
         call    inf_hd
         call    inf_rtc
         call    inf_irq
+        call    inf_k804                ; vor der K233: eine K804 auf 1B sperrt deren Probe
         call    inf_k233
         ; Koprozessor nur mit K235 (die K230/K231 naehme DFh als D0h)
         mov     byte [c_ran],0
@@ -84,6 +85,51 @@ inf_measure:
         call    nl
         call    copro_run
 im_e:   cli
+        ret
+
+; K804 (IEEE-488, uPD7210), wie NCRs V1K804: 37h ueber x6 ins
+; Adressregister (ADR, Bit 7 = 0 waehlt ADR0) schreiben, x6 liest ADR0
+; zurueck. Zusaetzlich 48h gegen einen Zufallstreffer, danach der alte
+; ADR0-Wert zurueck. Schreiben auf x6 trifft andere Bausteine (2651/2661
+; Moderegister, 8741 Daten, K233 auf 7Eh): darum nur auf belegten
+; Haelften 0A-3B, die keine andere Probe erkannt hat. 4A (Platte) und 4B
+; (K803, sonst ungeprueft) bleiben unberuehrt.
+inf_k804:
+        mov     di,inf_k4
+        mov     cx,8
+        xor     al,al
+        rep     stosb
+        xor     cx,cx
+i4_l:   call    inf_card
+        cmp     si,s_if_cunk            ; nur "belegt, unbekannt"
+        jne     i4_n
+        mov     bx,cx
+        mov     dl,[pt_bases+bx]
+        xor     dh,dh
+        add     dx,6                    ; ADR schreiben / ADR0 lesen
+        cli
+        in      al,dx
+        and     al,0x7F
+        mov     ah,al                   ; alter ADR0-Wert
+        mov     al,0x37
+        call    pt_out
+        mov     bl,0
+        call    pt_rdf
+        cmp     al,0x37
+        jne     i4_r
+        mov     al,0x48
+        call    pt_out
+        mov     bl,0
+        call    pt_rdf
+        cmp     al,0x48
+        jne     i4_r
+        mov     bx,cx
+        mov     byte [inf_k4+bx],1
+i4_r:   mov     al,ah                   ; alten Wert zurueck
+        call    pt_out
+i4_n:   inc     cx
+        cmp     cx,8
+        jb      i4_l
         ret
 
 ; K233 (16 KB gemeinsames RAM, kippt mit Schreiben auf 7Eh/7Fh): nur
@@ -281,10 +327,17 @@ inf_p1:
         call    dec2c
         mov     si,s_mhz
         call    puts
-i1_nm:  call    space
-        mov     si,[j_fpu]
+i1_nm:  call    nl
+        ; Koprozessor 8087
+        mov     si,s_if_fpu
         call    puts
+        mov     si,s_if_nofpu
+        cmp     word [j_fpu],s_nofpu
+        je      i1_fp
+        mov     si,[j_fpu]
+i1_fp:  call    puts
         call    nl
+        ; CPU-Karte und ihre Firmware
         mov     si,s_if_card
         call    puts
         mov     si,[j_card]
@@ -293,8 +346,12 @@ i1_nm:  call    space
         jne     i1_c1
         mov     si,s_if_pic
         call    puts
-i1_c1:  call    nl
-        ; Koprozessor
+i1_c1:  mov     si,s_if_sep
+        call    puts
+        mov     si,[j_fw]
+        call    puts
+        call    nl
+        ; Zweitprozessor K234/K238
         mov     si,s_if_cop2
         call    puts
         cmp     byte [c_ran],1
@@ -317,7 +374,26 @@ i1_cp:  call    puts
         ; Speicher
         mov     si,s_if_mem
         call    puts
-        mov     al,[j_banks]            ; erst die Karte, dann die Groesse
+        mov     al,[MB_MEM16]           ; ueber 7 Baenke nur laut Firmware
+        cmp     al,8                    ; (Abtasten ueber 512 KB haengt
+        jb      i1_m7                   ; mit gestecktem 8203)
+        cmp     al,15
+        ja      i1_m7
+        mov     si,s_if_k815
+        call    puts
+        mov     ax,1020                 ; Bank 15 ohne das EPROM-Fenster
+        cmp     byte [MB_MEM16],15
+        je      i1_m15
+        mov     al,[MB_MEM16]
+        cbw
+        inc     ax
+        mov     cl,6
+        shl     ax,cl
+i1_m15: call    dec16
+        mov     si,s_kb
+        call    puts
+        jmp     i1_mz
+i1_m7:  mov     al,[j_banks]            ; erst die Karte, dann die Groesse
         xor     di,di                   ; DI = Nachsatz
         mov     si,s_if_k200
         cmp     al,1
@@ -327,7 +403,12 @@ i1_cp:  call    puts
         je      i1_mk
         mov     si,s_if_k208
         cmp     al,7
-        je      i1_mk
+        jne     i1_m8x
+        cmp     byte [j_pic],1          ; an der K235-Familie auch K0815 (-512)
+        jne     i1_mk
+        mov     si,s_if_k2815
+        jmp     short i1_mk
+i1_m8x:
         xor     si,si
         mov     di,s_if_knone
         or      al,al
@@ -546,6 +627,9 @@ inf_card:                               ; CX = Haelfte -> SI = Kartentext oder 0
         mov     si,s_if_c806
         cmp     byte [inf_k8+bx],1
         je      ic_e
+        mov     si,s_if_c804
+        cmp     byte [inf_k4+bx],1
+        je      ic_e
         cmp     byte [di+PH_CLM],1      ; gehoert zur Haelfte darueber
         je      ic_0
         mov     si,s_if_cunk
@@ -725,7 +809,11 @@ it_5:   cmp     si,s_if_c216
         jne     it_6
         mov     si,s_if_q216
         ret
-it_6:   mov     si,s_if_qunk
+it_6:   cmp     si,s_if_c804
+        jne     it_7
+        mov     si,s_if_q804
+        ret
+it_7:   mov     si,s_if_qunk
         ret
 
 ;--- Sichern: beide Seiten als DMVINFO.TXT ----------------------------------
@@ -770,8 +858,10 @@ s_if_sep  db    ', ',0
 s_if_cpu  db    2,'Prozessoren:   ',3,0
 s_if_card db    2,'CPU-Karte:     ',3,0
 s_if_pic  db    ' (mit 8259)',0
-s_if_cop2 db    2,'Koprozessor:   ',3,0
-s_if_copn db    'nicht pruefbar (nur mit ',6,'K235',3,')',0
+s_if_fpu  db    2,'Koprozessor:   ',3,0
+s_if_nofpu db   'keiner',0
+s_if_cop2 db    2,'Zweit-CPU:     ',3,0
+s_if_copn db    'nicht pruefbar (nur mit ',6,'K235',3,'/',6,'K235+',3,')',0
 s_if_copz db    'Z80 kam nicht zurueck - Ablauf pruefen',0
 s_if_cop0 db    'keiner (',6,'K234',3,'/',6,'K238',3,' antwortet nicht)',0
 s_if_c68  db    6,'K234',3,'  68008 antwortet',0
@@ -780,6 +870,8 @@ s_if_mem  db    2,'Speicher:      ',3,0
 s_if_k200 db    6,'K200',3,'  ',0
 s_if_k202 db    6,'K202',3,'  ',0
 s_if_k208 db    6,'K208',3,'  ',0
+s_if_k2815 db   6,'K208',3,'/',6,'K0815',3,'  ',0
+s_if_k815 db    6,'K0815',3,'  ',0
 s_if_k0   db    ' (keine bekannte Karte)',0
 s_if_knone db   ' (keine Speicherkarte)',0
 s_if_kbd  db    2,'Tastatur:      ',3,0
@@ -813,6 +905,7 @@ s_if_c801 db    6,'K801',0,3,'RS-232 umschaltbar (2661)',0
 s_if_c215 db    6,'K215',0,3,'RS-232 gepuffert (8741)',0
 s_if_c216 db    6,'K216',0,3,'SCC (Z8530)',0
 s_if_c806 db    6,'K806',0,3,'Maus (8741)',0
+s_if_c804 db    6,'K804',0,3,'IEEE-488 (uPD7210)',0
 s_if_cunk db    6,'?',0,3,'belegt, Karte unbekannt',0
 s_if_lhd  db    '  ',6,'K012/C3282',2,'      4A     ',3,'Plattencontroller (WD1001-Art)',0
 s_if_l803 db    '  ',6,'K803',2,'            4B     ',3,'Uhr (MM58167)',0
@@ -834,6 +927,7 @@ s_if_q211 db    3,'eigene Leitung, nur bei Empfang (RxRDY)',0
 s_if_q801 db    3,'eigene Leitung (TxRDY, RxRDY)',0
 s_if_q215 db    3,'kein Interrupt (abfragen)',0
 s_if_q806 db    3,'INT/ aller Plaetze = IR2',0
+s_if_q804 db    3,'kein Interrupt (an der DMV abgeschaltet)',0
 s_if_q216 db    3,'INT/ aller Plaetze = IR2 (nicht gemessen)',0
 s_if_qunk db    3,'unbekannt',0
 s_if_q803 db    '  ',6,'K803',2,'            4B     ',3,'INT/ aller Plaetze = IR2 (wenn freigegeben)',0
@@ -854,3 +948,4 @@ inf_t     times 5 db 0
 inf_13    db    0
 inf_irr   db    0
 inf_k8    times 8 db 0
+inf_k4    times 8 db 0                  ; 1 = K804 auf dieser Haelfte
