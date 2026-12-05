@@ -58,7 +58,9 @@ kbi3:	call	kbfuell			; Tasten dazwischen kommen in den Puffer
 	cmp	kbwartl,0
 	je	kbi9
 	loop	kbi3
-kbi9:	pop	cx
+	mov	kbwartl,0		; keine Antwort ueber den 8741: dann hat
+	call	kbleer			;  DOS sie geholt und als Taste (ESC)
+kbi9:	pop	cx			;  weitergegeben - verwerfen
 	pop	ax
 	ret
 kbinit	endp

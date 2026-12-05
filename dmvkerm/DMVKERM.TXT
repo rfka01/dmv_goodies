@@ -1,5 +1,5 @@
-DMVKERM 1.5 - Kermit und Terminal für die NCR Decision Mate V
-===============================================================
+DMVKERM 1.6 - Kermit und Terminal für die NCR Decision Mate V
+=============================================================
 
 DMVKERM ist ein kleines Kermit für die seriellen Module K211, K212,
 K213 (Signetics 2651), K801 (2661) und K215 (2651 mit 2 KB Puffer).
@@ -234,6 +234,38 @@ Kabel: Der serielle Baustein der DMV sendet nur, wenn CTS anliegt. Bei
 einem Kabel mit nur RX, TX und Masse deshalb im Stecker auf der
 DMV-Seite RTS mit CTS (Pin 4 und 5) und DTR mit DSR und DCD (Pin 20, 6
 und 8) verbinden.
+
+Textdateien (z.B. Assembler-Quellen) gehen mit 7M1 unverändert hinüber:
+ASCII hat das 8. Bit ohnehin nicht gesetzt, DMVKERM sendet es als Mark.
+Die Warnung über das oberste Bit betrifft dann nichts.
+
+Mit einer Stapeldatei geht das Senden in einem Befehl, etwa DEC.BAT
+für eine K212 als einziges serielles Modul, 1200 Baud, 7M1:
+
+  ECHO OFF
+  IF "%1"=="" GOTO HILFE
+  IF NOT EXIST %1 GOTO FEHLT
+  IF EXIST DMVKERM.INI RENAME DMVKERM.INI DMVKERM.ALT
+  ECHO SET PORT 1> DMVKERM.INI
+  ECHO SET SPEED 1200>> DMVKERM.INI
+  ECHO SET SERIAL 7M1>> DMVKERM.INI
+  ECHO SET FLOW NONE>> DMVKERM.INI
+  ECHO TRANSMIT /BINARY %1>> DMVKERM.INI
+  ECHO EXIT>> DMVKERM.INI
+  DMVKERM
+  DEL DMVKERM.INI
+  IF EXIST DMVKERM.ALT RENAME DMVKERM.ALT DMVKERM.INI
+  GOTO ENDE
+  :FEHLT
+  ECHO Datei %1 nicht gefunden.
+  GOTO ENDE
+  :HILFE
+  ECHO Aufruf: DEC datei
+  :ENDE
+
+Aufruf: DEC PROGRAMM.ASM. Die K212 liegt ab Werk auf 60h, wie die
+K210; steckt auch eine K210, muss die K212 auf 70h (siehe Kabel). Sind
+mehrere serielle Module gesteckt, zeigt SHOW ihre Nummern für SET PORT.
 
 
 Datenbits, Parität, Stoppbits

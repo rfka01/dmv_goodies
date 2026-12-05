@@ -70,7 +70,7 @@ start:	jmp	anfang
 	include	skript.inc
 
 ; ---------------------------------------------------------------------------
-titel	db	'DMVKERM 1.5 - Kermit f',k_ue,'r die NCR Decision Mate V',cr,lf
+titel	db	'DMVKERM 1.6 - Kermit f',k_ue,'r die NCR Decision Mate V',cr,lf
 	db	'HELP zeigt die Befehle, EXIT beendet.',cr,lf,'$'
 
 anfang:	cld

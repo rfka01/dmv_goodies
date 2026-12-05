@@ -1,17 +1,24 @@
 GOODIES-Diskette für die NCR Decision Mate V
-Stand 0.23 vom 16.11.2026
+Stand 0.24 vom 05.12.2026
 
-Die Endung dieser Datei ist der Stand der Diskette (GOODIES.023 = 0.23).
+Die Endung dieser Datei ist der Stand der Diskette (GOODIES.024 = 0.24).
 
 Inhalt:
   DMVDEMO   Grafikdemo (DMVDEMO.TXT)
   DMVRACE   Beschleunigungsrennen mit der 8741-Rennmaschine (DMVRACE.TXT)
   ECODRIVE  RAM-Disk im Grafikspeicher der Farb-DMV (ECODRIVE.TXT)
   MAUSTEST  Test der K806-Maus (MAUSTEST.TXT)
-  DMVKERM   Kermit und Terminal, Version 1.5 (DMVKERM.TXT)
+  DMVKERM   Kermit und Terminal, Version 1.6 (DMVKERM.TXT)
   MURPHY    Murphys Gesetze für die AUTOEXEC.BAT (MURPHY.TXT)
   DMVMEM    Belegung des Arbeitsspeichers (DMVMEM.TXT)
   KITT.PIC, TUT.PIC  Bilder zu DMVDEMO (KITT.TXT, TUT.TXT)
+
+Neu in 0.24:
+  DMVKERM 1.6: Kommt beim Start die Antwort des 8741 auf die
+  Länderabfrage nicht an, gab DOS sie als ESC weiter; ein TRANSMIT als
+  erster Befehl aus DMVKERM.INI brach dadurch sofort ab. DMVKERM
+  verwirft diese Taste jetzt. DMVKERM.TXT: DEC.BAT als Beispiel, eine
+  Datei mit 1200 Baud 7M1 über eine K212 an eine PDP-8 zu senden.
 
 Neu in 0.23:
   DMVKERM 1.5: alle 20 Zeichenrahmen aus 7 oder 8 Datenbits, Parität

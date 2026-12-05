@@ -23,8 +23,8 @@ kgross	dw	0, 0		; Dateigroesse fuer die Prozente (0 = unbekannt)
 kplen	dw	0		; Laenge des letzten Datenpakets
 
 b_titel	dw	0
-b_tkerm	db	'DMVKERM 1.5  -  Datei',k_ue,'bertragung mit Kermit',0
-b_txmod	db	'DMVKERM 1.5  -  Datei',k_ue,'bertragung mit XMODEM',0
+b_tkerm	db	'DMVKERM 1.6  -  Datei',k_ue,'bertragung mit Kermit',0
+b_txmod	db	'DMVKERM 1.6  -  Datei',k_ue,'bertragung mit XMODEM',0
 b_masks	db	Z_DATEI,'               Datei:',0
 	db	Z_BYTES,'    Bytes ',k_ue,'bertragen:',0
 	db	Z_PROZ,'  Prozent ',k_ue,'bertragen:',0
