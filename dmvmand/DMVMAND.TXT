@@ -1,14 +1,11 @@
-DMVMAND - Mandelbrot-Explorer für die NCR Decision Mate V mit K386
-====================================================================
+DMVMAND - Mandelbrot-Explorer für die NCR Decision Mate V
+==========================================================
 
-Version 0.1. Für MS-DOS ab 2.0 auf der DMV mit der K386, der fiktiven
-386SX-Karte im Format der K235 (rfka01/dmv_hardware, K386/). Die K386
-gibt es nur im MAME-Fork rfka01/mame; dort ist DMVMAND bisher nur im
-Prüfstand gelaufen, noch nicht in MAME selbst.
-
-Auf einer DMV mit 8088 oder V20 meldet DMVMAND, dass es einen 386
-braucht, und endet. Den Vergleich mit dem 8088/V20 zeigen DMVDEMO und
-DMVRACE.
+Version 0.2. Für MS-DOS ab 2.0 auf der DMV mit 8088 (K230), V20 (K235)
+oder mit der K386, der fiktiven 386SX-Karte im Format der K235
+(rfka01/dmv_hardware, K386/). Die K386 gibt es nur im MAME-Fork
+rfka01/mame. DMVMAND ist bisher nur im Prüfstand gelaufen, noch nicht
+in MAME selbst.
 
 Was es tut
 ----------
@@ -18,18 +15,28 @@ in 640 x 384 Punkten, zuerst als Vorschau in Blöcken zu 4 x 4 Punkten,
 dann jeden Punkt. Mit einem Kasten wählt man einen Ausschnitt und zoomt
 hinein. Jede Taste unterbricht die Rechnung.
 
-Gerechnet wird in 32-Bit-Festkomma 4.28 (4 Bit vor, 28 nach dem Komma)
-mit den 32-Bit-Registern des 386. Punkte in der großen Kardioide und im
-Kreis um -1 erkennt DMVMAND vorher und rechnet sie nicht durch. Wird der
-Ausschnitt so klein, dass 32 Bit nicht mehr reichen (Bildbreite unter
-etwa 1,5E-04), rechnet der 387 in doppelter Genauigkeit weiter, wenn
-einer steckt, bis zu einer Bildbreite von etwa 3,6E-11. Ohne 387 geht es
-dort nicht weiter.
+Punkte in der großen Kardioide und im Kreis um -1 erkennt DMVMAND
+vorher und rechnet sie nicht durch.
+
+Auf dem 386 rechnet DMVMAND in 32-Bit-Festkomma 4.28 (4 Bit vor, 28
+nach dem Komma) mit den 32-Bit-Registern. Wird der Ausschnitt so klein,
+dass 32 Bit nicht mehr reichen (Bildbreite unter etwa 1,5E-04),
+rechnet der 387 in doppelter Genauigkeit weiter, wenn einer steckt,
+bis zu einer Bildbreite von etwa 3,6E-11. Ohne 387 geht es dort nicht
+weiter.
+
+Auf dem 8088 und dem V20 rechnet DMVMAND grobe Ausschnitte (Bildbreite
+ab etwa 0,31) in 16-Bit-Festkomma 4.12, mit drei Multiplikationen je
+Iteration. Feinere Ausschnitte rechnet es in 4.28 wie der 386, aber
+aus 16-Bit-Multiplikationen zusammengesetzt, zehn je Iteration. Das
+ergibt Punkt für Punkt dasselbe Bild wie auf dem 386, nur viel
+langsamer, und reicht ebenfalls bis etwa 1,5E-04.
 
 Oben stehen zwei Zeilen: Mitte des Ausschnitts (X, Y), Bildbreite,
-Iterationen und Rechenwerk (386 oder 387); darunter, wie lange das
-Bild gedauert hat und wie viele tausend Iterationen je Sekunde das
-waren.
+Iterationen und Rechenwerk (386, 387, 16 Bit oder 32 Bit); darunter,
+wie lange das Bild gedauert hat und wie viele tausend Iterationen je
+Sekunde das waren. Mit dem Startausschnitt (R) und denselben
+Iterationen lassen sich K230, K235 und K386 vergleichen.
 
 Läuft auf der Farb- und der Mono-DMV (dort in Streifen).
 
@@ -43,13 +50,25 @@ Tasten
   Z               zurück zum vorigen Ausschnitt (16 werden gemerkt),
                   danach doppelt so groß
   I               Iterationen 64, 128, 256, 512, 1024, 2048
-  F               387 ein und aus (wenn einer steckt)
+  F               386: 387 ein und aus (wenn einer steckt)
+                  8088/V20: 16 oder 32 Bit (16 Bit nur bei groben
+                  Ausschnitten)
   R               Startausschnitt
   W               neu rechnen
   H               Hilfe in der unteren Zeile
   ESC             Ende
 
 Die Pfeile gehen auch als CTRL-H, -J, -K, -L und mit 4, 2, 8, 6.
+
+Wie lange es dauert
+-------------------
+
+Das Startbild mit 128 Iterationen braucht knapp 2 Millionen
+Iterationen. Aus den Taktzahlen der Datenblätter geschätzt, mit 5 MHz:
+auf dem 8088 etwa 4 bis 5 Minuten, auf dem V20 etwa 2 Minuten, mit 32
+Bit (F) etwa das Drei- bis Vierfache. Die Vorschau steht nach einem
+Sechzehntel der Zeit. Tiefe Ausschnitte mit vielen Iterationen dauern
+auf dem 8088 Stunden.
 
 Quelltext
 ---------

@@ -1,25 +1,31 @@
 ;=======================================================================
-;  DMVMAND - Mandelbrot-Explorer fuer die NCR Decision Mate V mit K386
+;  DMVMAND - Mandelbrot-Explorer fuer die NCR Decision Mate V
 ;
-;  Rechnet die Mandelbrotmenge auf dem 386SX der K386 (Eigenbau, siehe
-;  rfka01/dmv_hardware, K386/) und zeichnet sie ueber den uPD7220 in
+;  Rechnet die Mandelbrotmenge und zeichnet sie ueber den uPD7220 in
 ;  640 x 384 Punkten. Zuerst eine Vorschau in 4x4-Bloecken, dann jeder
 ;  Punkt. Mit einem Kasten waehlt man einen Ausschnitt und zoomt hinein.
 ;
-;  Gerechnet wird in 32-Bit-Festkomma 4.28 (imul/shrd des 386) und, wo
-;  das nicht mehr reicht, mit dem 387 in doppelter Genauigkeit. Der
-;  Ausschnitt selbst steht in 64-Bit-Festkomma 4.60 (linker Rand, oberer
-;  Rand, Schritt je Punkt); die 4.28-Werte sind dessen obere 32 Bit.
+;  Auf der K386 (386SX, Eigenbau, rfka01/dmv_hardware, K386/) rechnet es
+;  in 32-Bit-Festkomma 4.28 (imul/shrd des 386) und, wo das nicht mehr
+;  reicht, mit dem 387 in doppelter Genauigkeit.
 ;
-;  Laeuft nur auf einem 386 (Pruefung ueber die Flaggen Bit 12-15, wie
-;  ueblich); auf V20/8088 meldet es das und endet.
+;  Auf 8088 (K230) und V20 (K235) rechnet es grobe Ausschnitte in 16-Bit-
+;  Festkomma 4.12 (drei Multiplikationen je Iteration), feinere in 4.28
+;  aus 16-Bit-Multiplikationen zusammengesetzt (zehn je Iteration); das
+;  ergibt dieselben Punkte wie der 386, nur viel langsamer.
+;
+;  Der Ausschnitt selbst steht in 64-Bit-Festkomma 4.60 (linker Rand,
+;  oberer Rand, Schritt je Punkt); die 4.28-Werte sind dessen obere
+;  32 Bit, die 4.12-Werte dessen obere 16 Bit.
+;
+;  Ausser den Kernen fuer 386 und 387 nur 8086-Befehle.
 ;
 ;  Tasten:  Pfeile          Kasten zeigen und verschieben (mit Ctrl 4x)
 ;           + / -           Kasten kleiner / groesser
 ;           Eingabe         in den Kasten hineinzoomen
 ;           Z               zurueck (frueherer Ausschnitt)
 ;           I               Iterationen 64 128 256 512 1024 2048
-;           F               387 ein/aus (wenn vorhanden)
+;           F               386: 387 ein/aus; 8088/V20: 16/32 Bit
 ;           R               Startausschnitt
 ;           W               neu rechnen
 ;           H               Hilfe in der Statuszeile
@@ -28,7 +34,8 @@
 ;
 ;  Bauen: MASM 5.10 (BUILD.BAT) oder JWasm -bin -Zm (tools/mkgoodies.py).
 ;  GDCLIB.INC, GDCTAB.INC, FONT.INC, MONOPAT.INC, SINTAB.INC wie in
-;  DMVDEMO.
+;  DMVDEMO. Mit -DFORCE16 nimmt es auch auf dem 386 die 8086-Kerne (nur
+;  fuer den Pruefstand).
 ;
 ;  Lizenz: MIT (Code: Claude, Idee und Prompts: rfka01)
 ;=======================================================================
@@ -55,12 +62,18 @@ NHIST   EQU     16              ; gemerkte Ausschnitte
 NBW     EQU     15              ; Kastengroessen
 DMININT EQU     40h             ; Schritt >= 2^-22 (obere 32 Bit von 4.60)
 DMIN87  EQU     10000h          ; Schritt >= 2^-44 (untere 32 Bit, obere 0)
-DMAXHI  EQU     0028F5C2h       ; doppelter Startschritt
+DMAXHI  EQU     0028h           ; doppelter Startschritt, obere 32 Bit
+DMAXLO  EQU     0F5C2h          ; (0028F5C2h)
+D16HI   EQU     0002h         ; Schritt fuer 16 Bit, obere 32 Bit
+D16LO   EQU     0000h
 
-CSEG    SEGMENT PARA PUBLIC USE16 'CODE'
+K_386   EQU     0               ; Rechenkerne
+K_387   EQU     1
+K_16    EQU     2
+K_32    EQU     3
+
+CSEG    SEGMENT PARA PUBLIC 'CODE'
         ASSUME  CS:CSEG,DS:CSEG,ES:CSEG,SS:CSEG
-        .386
-        .387
         ORG     100h
 
 START:  jmp     main
@@ -78,48 +91,51 @@ K4      dd      0, 40100000h            ; 4,0 (double)
 BWTAB   dw      640,512,400,320,256,200,160,128,100,80,64,48,32,24,16
 ITTAB   dw      64,128,256,512,1024,2048
 RING    db      BLAU,MAGENTA,ROT,GELB,GRUEN,CYAN,WEISS
+KTXT    dw      offset T_386, offset T_387, offset T_16, offset T_32
 
 T_NODMV db      'DMVMAND: keine NCR Decision Mate V.',13,10,'$'
-T_NO386 db      'DMVMAND braucht einen 386 (K386).',13,10,'$'
 T_X     db      'X ',0
 T_Y     db      '  Y ',0
 T_B     db      '  Breite ',0
 T_IT    db      '  It ',0
 T_386   db      '  386',0
 T_387   db      '  387',0
+T_16    db      '  16 Bit',0
+T_32    db      '  32 Bit',0
 T_CALC  db      'Rechne ... (Taste unterbricht)',0
 T_ABRT  db      'Unterbrochen.  W: neu rechnen   H: Hilfe',0
 T_DONE  db      'Fertig: ',0
 T_SEK   db      ' s, ',0
 T_KITS  db      ' kIt/s.   H: Hilfe',0
 T_HELP  db      'Pfeile:Kasten +-:Gr|~e Eingabe:hinein Z:zur}ck I:Iter. F:387 R:Start Esc:Ende',0
-T_LIMI  db      'Feiner geht es mit 32 Bit nicht (kein 387).',0
+T_HLP16 db      'Pfeile:Kasten +-:Gr|~e Eingabe:hinein Z:zur}ck I:Iter. F:16/32 R:Start Esc:Ende',0
+T_LIMI  db      'Feiner geht es ohne 387 nicht.',0
 T_LIM7  db      'Feiner geht es nicht (Grenze des 387).',0
 T_OUT   db      'Weiter hinaus geht es nicht.',0
 T_NO87  db      'Kein 387 gefunden.',0
 T_F32   db      'Dieser Ausschnitt ist f}r 32 Bit zu fein.',0
+T_F16   db      'Dieser Ausschnitt geht nur mit 32 Bit.',0
 
         INCLUDE MVAR.INC
         INCLUDE GDCLIB.INC
 
 ;=======================================================================
-;  Start (bis zur 386-Pruefung nur 8086-Befehle)
+;  Start
 ;=======================================================================
 main    PROC    NEAR
         cld
         call    isdmv
         jnc     m_1
         mov     dx,offset T_NODMV
-        jmp     short m_msg
-m_1:    call    is386
-        jnc     m_2
-        mov     dx,offset T_NO386
-m_msg:  mov     ah,9
+        mov     ah,9
         int     21h
         mov     ax,4C01h
         int     21h
-m_2:    call    fpuchk                  ; ab hier 386
-        call    gr_on
+m_1:    call    is386
+        jc      m_2
+        mov     v_c386,1
+        call    fpuchk
+m_2:    call    gr_on
         call    detect                  ; Farbe oder mono
         mov     v_npl,3
         cmp     v_mono,0
@@ -177,14 +193,18 @@ m_k2:   cmp     al,82h
         cmp     al,'I'
         je      m_iter
         cmp     al,'F'
-        je      m_fpu
-        cmp     al,'R'
-        je      m_reset
-        cmp     al,'W'
-        je      m_redo
-        cmp     al,'H'
-        je      m_help
-        jmp     m_key
+        jne     m_k3
+        jmp     m_fpu
+m_k3:   cmp     al,'R'
+        jne     m_k4
+        jmp     m_reset
+m_k4:   cmp     al,'W'
+        jne     m_k5
+        jmp     m_new
+m_k5:   cmp     al,'H'
+        jne     m_k6
+        jmp     m_help
+m_k6:   jmp     m_key
 
 m_left: neg     cx
 m_right:
@@ -211,11 +231,12 @@ m_enter:
         call    boxtog
         jmp     m_key
 m_en1:  call    zoomin
-        jc      m_key
-        jmp     m_new
+        jnc     m_en2
+        jmp     m_key
+m_en2:  jmp     m_new
 m_back: call    zoomout
-        jc      m_key
-        jmp     m_new
+        jnc     m_en2
+        jmp     m_key
 m_iter: mov     si,offset ITTAB
         mov     cx,6
 m_it1:  lodsw
@@ -229,15 +250,27 @@ m_it2:  cmp     si,offset ITTAB+12
 m_it3:  mov     ax,[si]
         mov     v_maxit,ax
         jmp     m_new
-m_fpu:  cmp     v_fpu,0
+m_fpu:  cmp     v_c386,0
+        jne     m_f386
+        call    ok16                    ; 8088/V20: 16 oder 32 Bit
+        jnc     m_f16
+        mov     si,offset T_F16
+        call    msgb
+        jmp     m_key
+m_f16:  xor     v_f32,1
+        jmp     m_new
+m_f386: cmp     v_fpu,0
         jne     m_fp1
         mov     si,offset T_NO87
         call    msgb
         jmp     m_key
 m_fp1:  cmp     v_use87,0
         je      m_fp3
-        cmp     dword ptr v_dq+4,DMININT ; zurueck auf 32 Bit nur, wenn es reicht
-        jae     m_fp2
+        mov     si,offset v_dq          ; zurueck auf 32 Bit nur, wenn es reicht
+        xor     dx,dx
+        mov     ax,DMININT
+        call    hige
+        jnc     m_fp2
         mov     si,offset T_F32
         call    msgb
         jmp     m_key
@@ -248,10 +281,12 @@ m_fp3:  mov     v_use87,1
 m_reset:
         call    vreset
         jmp     m_new
-m_redo: jmp     m_new
 m_help: call    boxoff
         mov     si,offset T_HELP
-        call    msgb
+        cmp     v_c386,0
+        jne     m_hl1
+        mov     si,offset T_HLP16
+m_hl1:  call    msgb
         jmp     m_key
 m_end:  call    gr_off
         mov     ax,4C00h
@@ -294,8 +329,11 @@ isdmv   ENDP
 
 ; 386? 8086/8088/V20 setzen die Flaggenbits 12-15 immer, der 286 loescht
 ; 12-14 im Real Mode immer, der 386 laesst sie stehen. CF = 1: kein 386.
-; Nur 8086-Befehle.
 is386   PROC    NEAR
+IFDEF FORCE16
+        stc
+        ret
+ENDIF
         pushf
         pushf
         pop     ax
@@ -322,22 +360,8 @@ i3_no:  popf
         ret
 is386   ENDP
 
-; 387 da? Steuerwort vorbelegen, FNINIT, FNSTCW: der 387 liefert 037Fh.
-; Ohne Koprozessor bleibt 5A5Ah stehen (MAME) oder der Bus liefert FFFFh.
-fpuchk  PROC    NEAR
-        mov     v_fcw,5A5Ah
-        fninit
-        fnstcw  v_fcw
-        mov     ax,v_fcw
-        and     ax,103Fh
-        cmp     ax,003Fh
-        jne     fpc9
-        mov     v_fpu,1
-fpc9:   ret
-fpuchk  ENDP
-
 ;=======================================================================
-;  Ausschnitt
+;  64-Bit-Rechnung fuer den Ausschnitt (8086)
 ;=======================================================================
 
 ; Startausschnitt, Liste der frueheren leeren
@@ -360,24 +384,101 @@ vreset  PROC    NEAR
         ret
 vreset  ENDP
 
-; EDX:EAX = Qword bei SI * CX (vorzeichenlos, ohne Ueberlauf)
+; q_r = Qword bei SI * CX (vorzeichenlos, untere 64 Bit)
 qmul16  PROC    NEAR
-        push    ebx
-        push    ecx
-        movzx   ecx,cx
-        mov     eax,[si]
-        mul     ecx
-        mov     ebx,edx
-        push    eax
-        mov     eax,[si+4]
-        mul     ecx
-        add     eax,ebx
-        mov     edx,eax
-        pop     eax
-        pop     ecx
-        pop     ebx
+        push    ax
+        push    bx
+        push    dx
+        push    si
+        push    di
+        xor     bx,bx                   ; Uebertrag
+        xor     di,di
+qm1:    mov     ax,[si]
+        mul     cx
+        add     ax,bx
+        adc     dx,0
+        mov     q_r[di],ax
+        mov     bx,dx
+        add     si,2
+        add     di,2
+        cmp     di,8
+        jb      qm1
+        pop     di
+        pop     si
+        pop     dx
+        pop     bx
+        pop     ax
         ret
 qmul16  ENDP
+
+; Qword bei DI += q_r
+qadd    PROC    NEAR
+        push    ax
+        mov     ax,q_r
+        add     [di],ax
+        mov     ax,q_r+2
+        adc     [di+2],ax
+        mov     ax,q_r+4
+        adc     [di+4],ax
+        mov     ax,q_r+6
+        adc     [di+6],ax
+        pop     ax
+        ret
+qadd    ENDP
+
+; Qword bei DI -= q_r
+qsub    PROC    NEAR
+        push    ax
+        mov     ax,q_r
+        sub     [di],ax
+        mov     ax,q_r+2
+        sbb     [di+2],ax
+        mov     ax,q_r+4
+        sbb     [di+4],ax
+        mov     ax,q_r+6
+        sbb     [di+6],ax
+        pop     ax
+        ret
+qsub    ENDP
+
+; Qword bei DI = Qword bei SI
+qcopy   PROC    NEAR
+        push    ax
+        mov     ax,[si]
+        mov     [di],ax
+        mov     ax,[si+2]
+        mov     [di+2],ax
+        mov     ax,[si+4]
+        mov     [di+4],ax
+        mov     ax,[si+6]
+        mov     [di+6],ax
+        pop     ax
+        ret
+qcopy   ENDP
+
+; CF = 1, wenn die oberen 32 Bit des Qwords bei SI kleiner sind als
+; DX:AX (vorzeichenlos)
+hige    PROC    NEAR
+        cmp     [si+6],dx
+        jne     hg9
+        cmp     [si+4],ax
+hg9:    ret
+hige    ENDP
+
+; CF = 1, wenn der Ausschnitt fuer 16 Bit zu fein ist
+ok16    PROC    NEAR
+        push    si
+        push    dx
+        push    ax
+        mov     si,offset v_dq
+        mov     dx,D16HI
+        mov     ax,D16LO
+        call    hige
+        pop     ax
+        pop     dx
+        pop     si
+        ret
+ok16    ENDP
 
 ; Ausschnitt merken
 hpush   PROC    NEAR
@@ -445,33 +546,44 @@ hpop    ENDP
 
 ; in den Kasten hineinzoomen; CF = 1: zu fein, nichts geaendert
 zoomin  PROC    NEAR
-        push    ebx
-        push    ecx
-        push    edx
+        push    bx
+        push    cx
+        push    dx
         push    si
+        push    di
         ; neuer Schritt = Schritt * Kastenbreite / 640
         mov     si,offset v_dq
         mov     cx,v_bw
         call    qmul16
-        mov     ecx,640
-        mov     ebx,eax
-        mov     eax,edx
-        xor     edx,edx
-        div     ecx
-        mov     v_nd+4,eax
-        mov     eax,ebx
-        div     ecx
-        mov     v_nd,eax
+        mov     bx,640
+        xor     dx,dx
+        mov     ax,q_r+6
+        div     bx
+        mov     v_nd+6,ax
+        mov     ax,q_r+4
+        div     bx
+        mov     v_nd+4,ax
+        mov     ax,q_r+2
+        div     bx
+        mov     v_nd+2,ax
+        mov     ax,q_r
+        div     bx
+        mov     v_nd,ax
         ; reicht die Genauigkeit?
-        cmp     dword ptr v_nd+4,DMININT
-        jae     zi_ok                   ; 32 Bit reichen
+        mov     si,offset v_nd
+        xor     dx,dx
+        mov     ax,DMININT
+        call    hige
+        jnc     zi_ok                   ; 32 Bit reichen
         cmp     v_fpu,0
         jne     zi_87
         mov     si,offset T_LIMI
         jmp     short zi_no
-zi_87:  cmp     dword ptr v_nd+4,0
+zi_87:  cmp     v_nd+6,0                ; Schritt >= DMIN87?
         jne     zi_87a
-        cmp     dword ptr v_nd,DMIN87
+        cmp     v_nd+4,0
+        jne     zi_87a
+        cmp     v_nd+2,1
         jae     zi_87a
         mov     si,offset T_LIM7
 zi_no:  call    msgb
@@ -482,21 +594,21 @@ zi_ok:  call    hpush
         mov     si,offset v_dq          ; linker Rand += x * Schritt
         mov     cx,v_bx
         call    qmul16
-        add     v_x0q,eax
-        adc     v_x0q+4,edx
+        mov     di,offset v_x0q
+        call    qadd
         mov     cx,v_by                 ; oberer Rand -= y * Schritt
         call    qmul16
-        sub     v_y0q,eax
-        sbb     v_y0q+4,edx
-        mov     eax,v_nd
-        mov     v_dq,eax
-        mov     eax,v_nd+4
-        mov     v_dq+4,eax
+        mov     di,offset v_y0q
+        call    qsub
+        mov     si,offset v_nd
+        mov     di,offset v_dq
+        call    qcopy
         clc
-zi_9:   pop     si
-        pop     edx
-        pop     ecx
-        pop     ebx
+zi_9:   pop     di
+        pop     si
+        pop     dx
+        pop     cx
+        pop     bx
         ret
 zoomin  ENDP
 
@@ -504,40 +616,65 @@ zoomin  ENDP
 ; CF = 1: geht nicht weiter hinaus
 zoomout PROC    NEAR
         push    si
+        push    di
         push    cx
+        push    dx
         call    hpop
         jnc     zo_8
-        cmp     dword ptr v_dq+4,DMAXHI
-        jb      zo_1
+        mov     si,offset v_dq
+        mov     dx,DMAXHI
+        mov     ax,DMAXLO
+        call    hige
+        jc      zo_1
         mov     si,offset T_OUT
         call    msgb
         stc
         jmp     short zo_9
-zo_1:   mov     si,offset v_dq
-        mov     cx,320                  ; linker Rand -= 320 * Schritt
+zo_1:   mov     cx,320                  ; linker Rand -= 320 * Schritt
         call    qmul16
-        sub     v_x0q,eax
-        sbb     v_x0q+4,edx
+        mov     di,offset v_x0q
+        call    qsub
         mov     cx,192                  ; oberer Rand += 192 * Schritt
         call    qmul16
-        add     v_y0q,eax
-        adc     v_y0q+4,edx
-        mov     eax,v_dq                ; Schritt * 2
-        shl     eax,1
-        rcl     dword ptr v_dq+4,1
-        mov     v_dq,eax
-zo_8:   cmp     dword ptr v_dq+4,DMININT ; wieder grob genug fuer 32 Bit?
-        jae     zo_8a                   ; (dann bleibt die Wahl, wie sie war)
+        mov     di,offset v_y0q
+        call    qadd
+        shl     v_dq,1                  ; Schritt * 2
+        rcl     v_dq+2,1
+        rcl     v_dq+4,1
+        rcl     v_dq+6,1
+zo_8:   mov     si,offset v_dq          ; wieder grob genug fuer 32 Bit?
+        xor     dx,dx
+        mov     ax,DMININT
+        call    hige
+        jnc     zo_8a                   ; (dann bleibt die Wahl, wie sie war)
         mov     v_use87,1
 zo_8a:  clc
-zo_9:   pop     cx
+zo_9:   pop     dx
+        pop     cx
+        pop     di
         pop     si
         ret
 zoomout ENDP
 
 ;=======================================================================
-;  Rechnen
+;  Rechnen auf dem 386 und dem 387
 ;=======================================================================
+        .386
+        .387
+
+; 387 da? Steuerwort vorbelegen, FNINIT, FNSTCW: der 387 liefert 037Fh.
+; Ohne Koprozessor bleibt 5A5Ah stehen (MAME) oder der Bus liefert FFFFh.
+fpuchk  PROC    NEAR
+        mov     v_fcw,5A5Ah
+        fninit
+        fnstcw  v_fcw
+        mov     ax,v_fcw
+        and     ax,103Fh
+        cmp     ax,003Fh
+        jne     fpc9
+        mov     v_fpu,1
+fpc9:   ret
+fpuchk  ENDP
 
 ; Iterationen fuer c = (v_cr, v_ci) in 4.28 -> AX (v_maxit = innen)
 it386   PROC    NEAR
@@ -640,7 +777,7 @@ it387   ENDP
 
 ; liegt c (4.28) in der Hauptkardioide oder im Kreis um -1? CF = 1: ja.
 ; Dort waere jede Rechnung bis v_maxit umsonst.
-inset   PROC    NEAR
+in386   PROC    NEAR
         push    ebx
         push    ecx
         push    edx
@@ -700,7 +837,361 @@ ins_9:  pop     edx
         pop     ecx
         pop     ebx
         ret
-inset   ENDP
+in386   ENDP
+
+        .8086
+        .8087
+
+;=======================================================================
+;  Rechnen auf 8088/V20
+;=======================================================================
+
+; DX:AX = a^2 / 2^28 fuer DX:AX = a (4.28, |a| < 2^30), abgerundet wie
+; imul/shrd auf dem 386. Aendert BX.
+sq32    PROC    NEAR
+        or      dx,dx
+        jns     sq1
+        neg     dx
+        neg     ax
+        sbb     dx,0
+sq1:    push    si
+        push    di
+        mov     si,ax                   ; aL
+        mov     di,dx                   ; aH
+        mul     ax                      ; aL^2: nur das obere Wort zaehlt
+        mov     bx,dx
+        mov     ax,si
+        mul     di                      ; 2 aH aL (< 2^31)
+        shl     ax,1
+        rcl     dx,1
+        add     bx,ax
+        adc     dx,0
+        mov     si,dx
+        mov     ax,di
+        mul     ax                      ; aH^2
+        add     ax,si
+        adc     dx,0                    ; DX:AX:BX = Bit 16..63
+        shl     bx,1                    ; 4 nach links: DX:AX = Bit 28..59
+        rcl     ax,1
+        rcl     dx,1
+        shl     bx,1
+        rcl     ax,1
+        rcl     dx,1
+        shl     bx,1
+        rcl     ax,1
+        rcl     dx,1
+        shl     bx,1
+        rcl     ax,1
+        rcl     dx,1
+        pop     di
+        pop     si
+        ret
+sq32    ENDP
+
+; DX:AX = A * B / 2^28 (smul28) bzw. / 2^27 (smul27) mit Vorzeichen,
+; abgerundet wie imul/shrd auf dem 386. A = DX:AX, B = CX:BX.
+; Aendert BX, CX.
+smul28  PROC    NEAR
+        mov     m_sh,4
+        jmp     short smul
+smul28  ENDP
+smul27  PROC    NEAR
+        mov     m_sh,5
+smul27  ENDP
+smul    PROC    NEAR
+        push    si
+        push    di
+        mov     si,dx
+        xor     si,cx
+        mov     m_sg,si
+        or      dx,dx                   ; Betraege
+        jns     sm1
+        neg     dx
+        neg     ax
+        sbb     dx,0
+sm1:    or      cx,cx
+        jns     sm2
+        neg     cx
+        neg     bx
+        sbb     cx,0
+sm2:    mov     si,ax                   ; AL
+        mov     di,dx                   ; AH
+        mul     bx                      ; AL BL
+        mov     m_t0,ax
+        mov     m_t1,dx
+        mov     m_t2,0
+        mov     m_t3,0
+        mov     ax,si
+        mul     cx                      ; AL BH
+        add     m_t1,ax
+        adc     m_t2,dx
+        adc     m_t3,0
+        mov     ax,di
+        mul     bx                      ; AH BL
+        add     m_t1,ax
+        adc     m_t2,dx
+        adc     m_t3,0
+        mov     ax,di
+        mul     cx                      ; AH BH
+        add     m_t2,ax
+        adc     m_t3,dx
+        test    m_sg,8000h              ; negativ: das ganze Produkt negieren
+        jz      sm3
+        not     m_t0
+        not     m_t1
+        not     m_t2
+        not     m_t3
+        add     m_t0,1
+        adc     m_t1,0
+        adc     m_t2,0
+        adc     m_t3,0
+sm3:    mov     bx,m_t1
+        mov     ax,m_t2
+        mov     dx,m_t3
+        mov     cx,m_sh
+sm4:    shl     bx,1
+        rcl     ax,1
+        rcl     dx,1
+        loop    sm4
+        pop     di
+        pop     si
+        ret
+smul    ENDP
+
+; Iterationen fuer c = (v_cr, v_ci) in 4.28 -> AX, wie it386, mit
+; 16-Bit-Multiplikationen
+k32     PROC    NEAR
+        push    bx
+        push    cx
+        push    dx
+        push    bp
+        xor     ax,ax
+        mov     z_r,ax
+        mov     z_r+2,ax
+        mov     z_i,ax
+        mov     z_i+2,ax
+        xor     bp,bp
+k3lp:   mov     ax,z_r                  ; |zr| < 2
+        mov     dx,z_r+2
+        or      dx,dx
+        jns     k3a
+        neg     dx
+        neg     ax
+        sbb     dx,0
+k3a:    cmp     dx,2000h
+        jb      k3c
+        jmp     k3out
+k3c:
+        call    sq32                    ; zr^2
+        mov     s_r,ax
+        mov     s_r+2,dx
+        mov     ax,z_i                  ; |zi| < 2
+        mov     dx,z_i+2
+        or      dx,dx
+        jns     k3b
+        neg     dx
+        neg     ax
+        sbb     dx,0
+k3b:    cmp     dx,2000h
+        jae     k3out
+        call    sq32                    ; zi^2
+        mov     bx,ax
+        mov     cx,dx
+        add     ax,s_r
+        adc     dx,s_r+2
+        cmp     dx,4000h                ; |z|^2 >= 4: draussen
+        jae     k3out
+        sub     s_r,bx                  ; zr^2 - zi^2
+        sbb     s_r+2,cx
+        mov     ax,z_r                  ; zi = 2 zr zi + ci
+        mov     dx,z_r+2
+        mov     bx,z_i
+        mov     cx,z_i+2
+        call    smul27
+        add     ax,word ptr v_ci
+        adc     dx,word ptr v_ci+2
+        mov     z_i,ax
+        mov     z_i+2,dx
+        mov     ax,s_r                  ; zr = zr^2 - zi^2 + cr
+        mov     dx,s_r+2
+        add     ax,word ptr v_cr
+        adc     dx,word ptr v_cr+2
+        mov     z_r,ax
+        mov     z_r+2,dx
+        inc     bp
+        cmp     bp,v_maxit
+        jae     k3out
+        jmp     k3lp
+k3out:  mov     ax,bp
+        pop     bp
+        pop     dx
+        pop     cx
+        pop     bx
+        ret
+k32     ENDP
+
+; Iterationen fuer c = obere 16 Bit von v_cr, v_ci (4.12) -> AX.
+; Produkte 8.24 in DX:AX, davon Bit 12..27.
+k16     PROC    NEAR
+        push    bx
+        push    cx
+        push    dx
+        push    si
+        push    di
+        push    bp
+        xor     si,si                   ; zr
+        xor     di,di                   ; zi
+        xor     bp,bp
+        mov     cl,4
+k1lp:   mov     ax,si                   ; |zr| < 2
+        or      ax,ax
+        jns     k1a
+        neg     ax
+k1a:    cmp     ax,2000h
+        jae     k1out
+        mul     ax                      ; zr^2
+        mov     al,ah
+        mov     ah,dl
+        shr     ax,cl
+        shl     dh,cl
+        or      ah,dh
+        mov     bx,ax
+        mov     ax,di                   ; |zi| < 2
+        or      ax,ax
+        jns     k1b
+        neg     ax
+k1b:    cmp     ax,2000h
+        jae     k1out
+        mul     ax                      ; zi^2
+        mov     al,ah
+        mov     ah,dl
+        shr     ax,cl
+        shl     dh,cl
+        or      ah,dh
+        mov     dx,bx
+        add     dx,ax
+        cmp     dx,4000h                ; |z|^2 >= 4: draussen
+        jae     k1out
+        sub     bx,ax                   ; zr^2 - zi^2
+        mov     ax,si
+        imul    di                      ; zr zi
+        shl     ax,1
+        rcl     dx,1
+        mov     al,ah
+        mov     ah,dl
+        shr     ax,cl
+        shl     dh,cl
+        or      ah,dh
+        add     ax,word ptr v_ci+2      ; zi = 2 zr zi + ci
+        mov     di,ax
+        add     bx,word ptr v_cr+2      ; zr = zr^2 - zi^2 + cr
+        mov     si,bx
+        inc     bp
+        cmp     bp,v_maxit
+        jb      k1lp
+k1out:  mov     ax,bp
+        pop     bp
+        pop     di
+        pop     si
+        pop     dx
+        pop     cx
+        pop     bx
+        ret
+k16     ENDP
+
+; wie in386 mit 16-Bit-Multiplikationen (gleiches Ergebnis); CF = 1: innen
+ins16   PROC    NEAR
+        push    ax
+        push    bx
+        push    cx
+        push    dx
+        mov     ax,word ptr v_ci        ; |y|
+        mov     dx,word ptr v_ci+2
+        or      dx,dx
+        jns     is1
+        neg     dx
+        neg     ax
+        sbb     dx,0
+is1:    mov     m_ya,ax
+        mov     m_ya+2,dx
+        cmp     dx,0400h                ; Kreis: (x+1)^2 + y^2 < 1/16
+        jae     is_c
+        mov     ax,word ptr v_cr
+        mov     dx,word ptr v_cr+2
+        add     dx,1000h
+        or      dx,dx
+        jns     is2
+        neg     dx
+        neg     ax
+        sbb     dx,0
+is2:    cmp     dx,0400h
+        jae     is_c
+        call    sq32
+        mov     m_q,ax
+        mov     m_q+2,dx
+        mov     ax,m_ya
+        mov     dx,m_ya+2
+        call    sq32
+        add     ax,m_q
+        adc     dx,m_q+2
+        cmp     dx,0100h
+        jae     is_c
+        jmp     is_in
+is_c:   mov     ax,word ptr v_cr        ; Kardioide, nur fuer -0,8 <= x <= 0,4
+        mov     dx,word ptr v_cr+2      ; und |y| < 0,7
+        cmp     dx,0F333h               ; x < -0CCCCCCDh (F3333333h)?
+        jl      is_out
+        jg      is3
+        cmp     ax,3333h
+        jb      is_out
+is3:    cmp     dx,0666h                ; x > 06666666h?
+        jg      is_out
+        jl      is4
+        cmp     ax,6666h
+        ja      is_out
+is4:    cmp     m_ya+2,0B33h            ; |y| >= 0B333333h?
+        ja      is_out
+        jb      is5
+        cmp     m_ya,3333h
+        jae     is_out
+is5:    sub     dx,0400h                ; xm = x - 1/4
+        mov     m_xm,ax
+        mov     m_xm+2,dx
+        call    sq32                    ; xm^2
+        mov     m_q,ax
+        mov     m_q+2,dx
+        mov     ax,m_ya
+        mov     dx,m_ya+2
+        call    sq32                    ; y^2
+        mov     m_y2,ax
+        mov     m_y2+2,dx
+        add     ax,m_q                  ; q
+        adc     dx,m_q+2
+        mov     bx,ax                   ; q + xm
+        mov     cx,dx
+        add     bx,m_xm
+        adc     cx,m_xm+2
+        call    smul28                  ; q (q + xm)
+        mov     bx,m_y2                 ; y^2 / 4
+        mov     cx,m_y2+2
+        sar     cx,1
+        rcr     bx,1
+        sar     cx,1
+        rcr     bx,1
+        cmp     dx,cx                   ; q (q + xm) <= y^2 / 4?
+        jl      is_in
+        jg      is_out
+        cmp     ax,bx
+        jbe     is_in
+is_out: clc
+        jmp     short is9
+is_in:  stc
+is9:    pop     dx
+        pop     cx
+        pop     bx
+        pop     ax
+        ret
+ins16   ENDP
 
 ; Iterationszahl AX -> Farbe AL
 ncolor  PROC    NEAR
@@ -726,54 +1217,100 @@ ncl2:   and     al,1                    ; mono: Streifen
 ncl3:   ret
 ncolor  ENDP
 
-; Bildzeile v_row in Bloecken zu v_blk Punkten nach ROWC rechnen
+; Rechenkern fuer das naechste Bild waehlen
+selkern PROC    NEAR
+        cmp     v_c386,0
+        je      sk16
+        mov     v_kern,K_386
+        cmp     v_use87,0
+        je      sk9
+        mov     v_kern,K_387
+        ret
+sk16:   mov     v_kern,K_32
+        cmp     v_f32,0
+        jne     sk9
+        call    ok16
+        jc      sk9
+        mov     v_kern,K_16
+sk9:    ret
+selkern ENDP
+
+; Bildzeile v_row in Bloecken zu v_blk Punkten nach ROWC rechnen.
+; Auf 8088/V20 alle 16 Punkte nach einer Taste sehen: CF = 1, Taste da.
 calcrow PROC    NEAR
         push    si
         push    di
         push    cx
-        mov     si,offset v_dq          ; Imaginaerteil: oberer Rand - Zeile * Schritt
+        mov     si,offset v_y0q         ; Imaginaerteil: oberer Rand - Zeile * Schritt
+        mov     di,offset v_ciq
+        call    qcopy
+        mov     si,offset v_dq
         mov     cx,v_row
         call    qmul16
-        mov     ebx,v_y0q
-        mov     ecx,v_y0q+4
-        sub     ebx,eax
-        sbb     ecx,edx
-        mov     v_ciq,ebx
-        mov     v_ciq+4,ecx
-        mov     v_ci,ecx
+        call    qsub
+        mov     ax,v_ciq+4
+        mov     word ptr v_ci,ax
+        mov     ax,v_ciq+6
+        mov     word ptr v_ci+2,ax
         mov     cx,v_blk                ; Schritt je Probe
         call    qmul16
-        mov     v_sq,eax
-        mov     v_sq+4,edx
-        mov     eax,v_x0q               ; Realteil ab linkem Rand
-        mov     v_crq,eax
-        mov     eax,v_x0q+4
-        mov     v_crq+4,eax
+        mov     si,offset q_r
+        mov     di,offset v_sq
+        call    qcopy
+        mov     si,offset v_x0q         ; Realteil ab linkem Rand
+        mov     di,offset v_crq
+        call    qcopy
         xor     di,di
-crw1:   mov     eax,v_crq+4
-        mov     v_cr,eax
-        cmp     v_use87,0
-        jne     crw3
-        call    inset
-        mov     ax,v_maxit
+crw1:   mov     ax,v_crq+4
+        mov     word ptr v_cr,ax
+        mov     ax,v_crq+6
+        mov     word ptr v_cr+2,ax
+        cmp     v_kern,K_387
+        je      crw3
+        cmp     v_kern,K_386
+        jne     crw6
+        call    in386
+        jmp     short crw7
+crw6:   call    ins16
+crw7:   mov     ax,v_maxit
         jc      crw4
+        cmp     v_kern,K_386
+        jne     crw8
         call    it386
         jmp     short crw2
+crw8:   cmp     v_kern,K_16
+        jne     crw9
+        call    k16
+        jmp     short crw2
+crw9:   call    k32
+        jmp     short crw2
 crw3:   call    it387
-crw2:   movzx   ebx,ax
-        add     v_itot,ebx
+crw2:   add     v_itot,ax
+        adc     v_itot+2,0
 crw4:   call    ncolor
         mov     cx,v_blk
 crw5:   mov     ROWC[di],al
         inc     di
         loop    crw5
-        mov     eax,v_sq
-        add     v_crq,eax
-        mov     eax,v_sq+4
-        adc     v_crq+4,eax
-        cmp     di,640
-        jb      crw1
-        pop     cx
+        mov     ax,v_sq                 ; naechster Punkt
+        add     v_crq,ax
+        mov     ax,v_sq+2
+        adc     v_crq+2,ax
+        mov     ax,v_sq+4
+        adc     v_crq+4,ax
+        mov     ax,v_sq+6
+        adc     v_crq+6,ax
+        cmp     v_c386,0
+        jne     crw10
+        test    di,15
+        jnz     crw10
+        call    kpoll
+        jc      crw11
+crw10:  cmp     di,640
+        jae     crw12
+        jmp     crw1
+crw12:  clc
+crw11:  pop     cx
         pop     di
         pop     si
         ret
@@ -854,6 +1391,7 @@ wrows   ENDP
 pass    PROC    NEAR
         mov     v_row,0
 pa1:    call    calcrow
+        jc      pa9
         call    planes
         mov     ax,v_row
         add     ax,IMGY
@@ -878,12 +1416,15 @@ pass    ENDP
 render  PROC    NEAR
         mov     v_box,0
         mov     v_done,0
+        call    selkern
         call    showa
         mov     si,offset T_CALC
         call    msgb
         call    dostime
-        mov     v_t0,eax
+        mov     v_t0,ax
+        mov     v_t0+2,dx
         mov     v_itot,0
+        mov     v_itot+2,0
         mov     v_blk,4
         call    pass
         jc      rd_ab
@@ -891,10 +1432,13 @@ render  PROC    NEAR
         call    pass
         jc      rd_ab
         call    dostime
-        sub     eax,v_t0
+        sub     ax,v_t0
+        sbb     dx,v_t0+2
         jns     rd_1
-        add     eax,8640000             ; ueber Mitternacht
-rd_1:   mov     v_tdur,eax
+        add     ax,0D600h               ; ueber Mitternacht: + 8640000
+        adc     dx,0083h
+rd_1:   mov     v_tdur,ax
+        mov     v_tdur+2,dx
         mov     v_done,1
         call    showdone
         ret
@@ -1089,28 +1633,90 @@ kp8:    pop     dx
         ret
 kpoll   ENDP
 
-; Uhrzeit in 1/100 s seit Mitternacht -> EAX
+; Uhrzeit in 1/100 s seit Mitternacht -> DX:AX
 dostime PROC    NEAR
-        push    ebx
+        push    bx
         push    cx
-        push    dx
+        push    si
         mov     ah,2Ch
         int     21h
-        movzx   eax,ch
-        imul    eax,eax,60
-        movzx   ebx,cl
-        add     eax,ebx
-        imul    eax,eax,60
-        movzx   ebx,dh
-        add     eax,ebx
-        imul    eax,eax,100
-        movzx   ebx,dl
-        add     eax,ebx
-        pop     dx
+        push    dx                      ; DH Sekunden, DL Hundertstel
+        mov     bx,60
+        mov     al,ch
+        xor     ah,ah
+        mul     bx                      ; Stunden * 60
+        xor     ch,ch
+        add     ax,cx                   ; + Minuten
+        mul     bx                      ; * 60
         pop     cx
-        pop     ebx
+        push    cx
+        mov     bl,ch
+        xor     bh,bh
+        add     ax,bx                   ; + Sekunden
+        adc     dx,0
+        mov     si,dx                   ; * 100
+        mov     bx,100
+        mul     bx
+        xchg    ax,si
+        push    dx
+        mul     bx
+        pop     dx
+        add     dx,ax
+        mov     ax,si
+        pop     cx                      ; + Hundertstel
+        xor     ch,ch
+        add     ax,cx
+        adc     dx,0
+        pop     si
+        pop     cx
+        pop     bx
         ret
 dostime ENDP
+
+; DX:AX / BX -> DX:AX, Rest CX
+ddiv16  PROC    NEAR
+        push    si
+        mov     si,ax
+        mov     ax,dx
+        xor     dx,dx
+        div     bx
+        mov     cx,ax
+        mov     ax,si
+        div     bx
+        mov     si,dx
+        mov     dx,cx
+        mov     cx,si
+        pop     si
+        ret
+ddiv16  ENDP
+
+; DX:AX / CX:BX -> DX:AX (vorzeichenlos, Divisor < 2^31)
+udiv32  PROC    NEAR
+        push    si
+        push    di
+        push    bp
+        xor     si,si                   ; Rest DI:SI
+        xor     di,di
+        mov     bp,32
+ud1:    shl     ax,1
+        rcl     dx,1
+        rcl     si,1
+        rcl     di,1
+        cmp     di,cx
+        jb      ud2
+        ja      ud3
+        cmp     si,bx
+        jb      ud2
+ud3:    sub     si,bx
+        sbb     di,cx
+        inc     ax
+ud2:    dec     bp
+        jnz     ud1
+        pop     bp
+        pop     di
+        pop     si
+        ret
+udiv32  ENDP
 
 ;=======================================================================
 ;  Statuszeilen
@@ -1147,83 +1753,96 @@ cs9:    pop     ax
         ret
 copys   ENDP
 
-; EAX vorzeichenlos dezimal nach DI
+; DX:AX vorzeichenlos dezimal nach DI
 putdec  PROC    NEAR
-        push    eax
-        push    ebx
-        push    edx
+        push    ax
+        push    bx
         push    cx
-        mov     ebx,10
-        xor     cx,cx
-pd1:    xor     edx,edx
-        div     ebx
         push    dx
-        inc     cx
-        or      eax,eax
+        push    si
+        xor     si,si
+        mov     bx,10
+pd1:    call    ddiv16
+        push    cx
+        inc     si
+        mov     cx,ax
+        or      cx,dx
         jnz     pd1
 pd2:    pop     ax
         add     al,'0'
         mov     [di],al
         inc     di
-        loop    pd2
+        dec     si
+        jnz     pd2
+        pop     si
+        pop     dx
         pop     cx
-        pop     edx
-        pop     ebx
-        pop     eax
+        pop     bx
+        pop     ax
         ret
 putdec  ENDP
 
 ; v_tmp (Bruch, 60 Bit) * 10: Ziffer -> AL
 digit   PROC    NEAR
-        push    ebx
-        push    edx
-        mov     eax,v_tmp
-        mov     ebx,10
-        mul     ebx
-        mov     v_tmp,eax
-        mov     ebx,edx
-        mov     eax,v_tmp+4
-        mov     edx,10
-        mul     edx
-        add     eax,ebx
-        mov     ebx,eax
-        and     eax,0FFFFFFFh
-        mov     v_tmp+4,eax
-        shr     ebx,28
+        push    bx
+        push    cx
+        push    si
+        mov     si,offset v_tmp
+        mov     cx,10
+        call    qmul16
+        mov     ax,q_r
+        mov     v_tmp,ax
+        mov     ax,q_r+2
+        mov     v_tmp+2,ax
+        mov     ax,q_r+4
+        mov     v_tmp+4,ax
+        mov     ax,q_r+6
+        mov     bx,ax
+        and     ax,0FFFh
+        mov     v_tmp+6,ax
+        mov     cl,12
+        shr     bx,cl
         mov     al,bl
-        pop     edx
-        pop     ebx
+        pop     si
+        pop     cx
+        pop     bx
         ret
 digit   ENDP
 
 ; 4.60 mit Vorzeichen bei SI als +d.dddddddddd nach DI
 fmtq    PROC    NEAR
-        push    eax
-        push    edx
+        push    ax
         push    cx
-        mov     eax,[si]
-        mov     edx,[si+4]
+        push    di
+        mov     di,offset v_tmp
+        call    qcopy
+        pop     di
         mov     byte ptr [di],'+'
-        or      edx,edx
-        jns     fq1
-        not     eax
-        not     edx
-        add     eax,1
-        adc     edx,0
+        test    v_tmp+6,8000h
+        jz      fq1
+        not     v_tmp
+        not     v_tmp+2
+        not     v_tmp+4
+        not     v_tmp+6
+        add     v_tmp,1
+        adc     v_tmp+2,0
+        adc     v_tmp+4,0
+        adc     v_tmp+6,0
         mov     byte ptr [di],'-'
-fq1:    add     eax,036F9BFBh           ; + 0,5E-10 (runden auf 10 Stellen)
-        adc     edx,0
+fq1:    add     v_tmp,9BFBh             ; + 0,5E-10 (runden auf 10 Stellen)
+        adc     v_tmp+2,036Fh
+        adc     v_tmp+4,0
+        adc     v_tmp+6,0
         inc     di
-        mov     v_tmp,eax
-        mov     eax,edx
-        shr     eax,28
+        mov     ax,v_tmp+6
+        mov     cl,12
+        shr     ax,cl
         add     al,'0'
         mov     [di],al
         inc     di
         mov     byte ptr [di],'.'
         inc     di
-        and     edx,0FFFFFFFh
-        mov     v_tmp+4,edx
+        and     v_tmp+6,0FFFh
         mov     cx,10
 fq2:    call    digit
         add     al,'0'
@@ -1231,27 +1850,30 @@ fq2:    call    digit
         inc     di
         loop    fq2
         pop     cx
-        pop     edx
-        pop     eax
+        pop     ax
         ret
 fmtq    ENDP
 
 ; Breite des Bildes (640 * Schritt) als d.dddE-nn nach DI
 fmtw    PROC    NEAR
-        push    eax
-        push    edx
+        push    ax
         push    bx
         push    cx
+        push    dx
         push    si
+        push    di
         mov     si,offset v_dq
         mov     cx,640
         call    qmul16
-        mov     ebx,edx
-        shr     ebx,28
-        mov     DIGB,bl                 ; Stelle vor dem Komma
-        and     edx,0FFFFFFFh
-        mov     v_tmp,eax
-        mov     v_tmp+4,edx
+        mov     si,offset q_r
+        mov     di,offset v_tmp
+        call    qcopy
+        pop     di
+        mov     ax,v_tmp+6
+        mov     cl,12
+        shr     ax,cl
+        mov     DIGB,al                 ; Stelle vor dem Komma
+        and     v_tmp+6,0FFFh
         mov     si,1
 fw1:    call    digit
         mov     DIGB[si],al
@@ -1307,10 +1929,10 @@ fw5:    mov     ax,si
         mov     [di+3],ah
         add     di,4
 fw9:    pop     si
+        pop     dx
         pop     cx
         pop     bx
-        pop     edx
-        pop     eax
+        pop     ax
         ret
 fmtw    ENDP
 
@@ -1339,28 +1961,29 @@ showa   PROC    NEAR
         push    si
         push    di
         push    cx
-        mov     si,offset v_dq          ; Mitte = Rand + 320 bzw. - 192 Schritte
+        push    bx
+        mov     si,offset v_x0q         ; Mitte = Rand + 320 bzw. - 192 Schritte
+        mov     di,offset v_cq
+        call    qcopy
+        mov     si,offset v_dq
         mov     cx,320
         call    qmul16
-        add     eax,v_x0q
-        adc     edx,v_x0q+4
-        mov     v_cq,eax
-        mov     v_cq+4,edx
+        call    qadd
         mov     di,offset LINEA
         call    blank80
         mov     si,offset T_X
         call    copys
         mov     si,offset v_cq
         call    fmtq
+        push    di
+        mov     si,offset v_y0q
+        mov     di,offset v_cq
+        call    qcopy
         mov     si,offset v_dq
         mov     cx,192
         call    qmul16
-        mov     ebx,v_y0q
-        mov     ecx,v_y0q+4
-        sub     ebx,eax
-        sbb     ecx,edx
-        mov     v_cq,ebx
-        mov     v_cq+4,ecx
+        call    qsub
+        pop     di
         mov     si,offset T_Y
         call    copys
         mov     si,offset v_cq
@@ -1370,16 +1993,18 @@ showa   PROC    NEAR
         call    fmtw
         mov     si,offset T_IT
         call    copys
-        movzx   eax,v_maxit
+        mov     ax,v_maxit
+        xor     dx,dx
         call    putdec
-        mov     si,offset T_386
-        cmp     v_use87,0
-        je      sa1
-        mov     si,offset T_387
-sa1:    call    copys
+        mov     bl,v_kern
+        xor     bh,bh
+        shl     bx,1
+        mov     si,KTXT[bx]
+        call    copys
         mov     si,offset LINEA
         mov     dx,0
         call    drawline
+        pop     bx
         pop     cx
         pop     di
         pop     si
@@ -1409,13 +2034,13 @@ showdone PROC   NEAR
         call    blank80
         mov     si,offset T_DONE
         call    copys
-        mov     eax,v_tdur
-        xor     edx,edx
-        mov     ebx,100
-        div     ebx
-        call    putdec                  ; Sekunden
+        mov     ax,v_tdur               ; Sekunden
+        mov     dx,v_tdur+2
+        mov     bx,100
+        call    ddiv16
+        call    putdec
         mov     byte ptr [di],'.'
-        mov     ax,dx
+        mov     ax,cx                   ; Hundertstel
         mov     bl,10
         div     bl
         add     ax,3030h
@@ -1424,15 +2049,22 @@ showdone PROC   NEAR
         add     di,3
         mov     si,offset T_SEK
         call    copys
-        mov     ecx,v_tdur
-        imul    ecx,ecx,10
-        or      ecx,ecx
+        mov     bx,v_tdur               ; Iterationen / (1/100 s) = kIt/s * 10
+        mov     cx,v_tdur+2
+        mov     ax,bx
+        or      ax,cx
         jnz     sd1
-        inc     ecx
-sd1:    mov     eax,v_itot              ; kIt/s = Iterationen / (1/100 s * 10)
-        xor     edx,edx
-        div     ecx
+        inc     bx
+sd1:    mov     ax,v_itot
+        mov     dx,v_itot+2
+        call    udiv32
+        mov     bx,10
+        call    ddiv16
         call    putdec
+        mov     byte ptr [di],'.'
+        add     cl,'0'
+        mov     [di+1],cl
+        add     di,2
         mov     si,offset T_KITS
         call    copys
         mov     si,offset LINEB

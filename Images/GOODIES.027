@@ -1,7 +1,7 @@
 GOODIES-Diskette für die NCR Decision Mate V
-Stand 0.26 vom 08.12.2026
+Stand 0.27 vom 08.12.2026
 
-Die Endung dieser Datei ist der Stand der Diskette (GOODIES.026 = 0.26).
+Die Endung dieser Datei ist der Stand der Diskette (GOODIES.027 = 0.27).
 
 Inhalt:
   DMVDEMO   Grafikdemo (DMVDEMO.TXT)
@@ -11,8 +11,15 @@ Inhalt:
   DMVKERM   Kermit und Terminal, Version 1.6 (DMVKERM.TXT)
   MURPHY    Murphys Gesetze für die AUTOEXEC.BAT (MURPHY.TXT)
   DMVMEM    Belegung des Arbeitsspeichers (DMVMEM.TXT)
-  DMVMAND   Mandelbrot-Explorer für die 386-Karte K386 (DMVMAND.TXT)
+  DMVMAND   Mandelbrot-Explorer für 8088, V20 und K386 (DMVMAND.TXT)
   KITT.PIC, TUT.PIC  Bilder zu DMVDEMO (KITT.TXT, TUT.TXT)
+
+Neu in 0.27:
+  DMVMAND 0.2: läuft jetzt auch auf 8088 (K230) und V20 (K235). Grobe
+  Ausschnitte rechnet es dort mit 16 Bit, feinere mit 32 Bit aus
+  16-Bit-Multiplikationen (dasselbe Bild wie auf dem 386, nur viel
+  langsamer). F schaltet dort zwischen 16 und 32 Bit um. kIt/s mit
+  einer Nachkommastelle.
 
 Neu in 0.26:
   DMVMAND 0.1: Mandelbrot-Explorer für die K386 (fiktive 386SX-Karte,
