@@ -25,7 +25,7 @@ ZEIT = (JETZT.hour, JETZT.minute, JETZT.second)
 # Programme: Verzeichnis, Quelle; gebaut mit JWasm -Zm (wie MASM 5.10)
 PROGRAMME = [('dmvdemo', 'DMVDEMO'), ('dmvrace', 'DMVRACE'), ('ecodrive', 'ECODRIVE'),
              ('maustest', 'MAUSTEST'), ('dmvkerm', 'DMVKERM'), ('murphy', 'MURPHY'),
-             ('dmvmem', 'DMVMEM')]
+             ('dmvmem', 'DMVMEM'), ('dmvmand', 'DMVMAND')]
 # Dateien in der Reihenfolge der Diskette: Name auf der Diskette, Quelle, Art
 DATEIEN = [('DMVDEMO.COM', 'dmvdemo', 'com'), ('KITT.PIC', 'dmvdemo/KITT.PIC', 'bin'),
            ('DMVDEMO.TXT', 'dmvdemo/LIESMICH.TXT', 'txt'), ('DMVRACE.COM', 'dmvrace', 'com'),
@@ -37,7 +37,8 @@ DATEIEN = [('DMVDEMO.COM', 'dmvdemo', 'com'), ('KITT.PIC', 'dmvdemo/KITT.PIC', '
            ('TUT.TXT', 'dmvdemo/TUT-LICENSE.txt', 'txt'), ('GOODIES.NNN', None, 'ver'),
            ('MURPHY.COM', 'murphy', 'com'), ('MURPHY.LAW', 'murphy/MURPHY.LAW', 'txt'),
            ('MURPHY.TXT', 'murphy/MURPHY.TXT', 'txt'), ('DMVMEM.COM', 'dmvmem', 'com'),
-           ('DMVMEM.TXT', 'dmvmem/DMVMEM.TXT', 'txt')]
+           ('DMVMEM.TXT', 'dmvmem/DMVMEM.TXT', 'txt'), ('DMVMAND.COM', 'dmvmand', 'com'),
+           ('DMVMAND.TXT', 'dmvmand/DMVMAND.TXT', 'txt')]
 
 
 def baue(d, n):
