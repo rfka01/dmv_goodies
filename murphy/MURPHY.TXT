@@ -89,10 +89,11 @@ wird invers hervorgehoben. Zeilenenden CR/LF (DOS) und LF (Unix) gehen beide,
 Ctrl-Z beendet die Datei. Neue Gesetze hängt man einfach an; die
 Nummern der vorhandenen bleiben dabei gleich.
 
-Die Sammlung umfasst 296 Gesetze:
+Die Sammlung umfasst 317 Gesetze:
   Nr.   0-200  Lyalls Sammlung aus MURPHY 2.0 (1986), unverändert bis
-               auf das doppelt enthaltene Peer's Law und sechs
-               ergänzte Doppelpunkte hinter Quellen
+               auf das doppelt enthaltene Peer's Law, sechs ergänzte
+               Doppelpunkte hinter Quellen und Tippfehler bei
+               Mencken
   Nr. 201-277  weitere Klassiker aus Arthur Blochs Murphy's-Law-Büchern
                und der Computer-Folklore: Murphys Folgerungen, Gesetze
                fürs Programmieren, für die Elektronik-Werkstatt, für
@@ -100,6 +101,8 @@ Die Sammlung umfasst 296 Gesetze:
   Nr. 278-295  "Lucas, Prince of Darkness" - die Witze über die
                Elektrik von Joseph Lucas in englischen Autos und
                Motorrädern
+  Nr. 296-316  Computer-Sprüche aus der DOS-Zeit, z. B. "Who is
+               General Failure, and why is he reading my hard disk?"
 
 Die Zuschreibungen ("Chisholm's Law" usw.) sind die überlieferten,
 nicht im Einzelnen nachgeprüft. Die Sprüche sind englisch wie bei

@@ -1,7 +1,7 @@
 GOODIES-Diskette für die NCR Decision Mate V
-Stand 0.24 vom 05.12.2026
+Stand 0.25 vom 07.12.2026
 
-Die Endung dieser Datei ist der Stand der Diskette (GOODIES.024 = 0.24).
+Die Endung dieser Datei ist der Stand der Diskette (GOODIES.025 = 0.25).
 
 Inhalt:
   DMVDEMO   Grafikdemo (DMVDEMO.TXT)
@@ -12,6 +12,11 @@ Inhalt:
   MURPHY    Murphys Gesetze für die AUTOEXEC.BAT (MURPHY.TXT)
   DMVMEM    Belegung des Arbeitsspeichers (DMVMEM.TXT)
   KITT.PIC, TUT.PIC  Bilder zu DMVDEMO (KITT.TXT, TUT.TXT)
+
+Neu in 0.25:
+  MURPHY.LAW: 21 Computer-Sprüche aus der DOS-Zeit dazu, z. B. "Who is
+  General Failure, and why is he reading my hard disk?" - jetzt 317.
+  Tippfehler bei Mencken ("Adultary", "Menchen") korrigiert.
 
 Neu in 0.24:
   DMVKERM 1.6: Kommt beim Start die Antwort des 8741 auf die
